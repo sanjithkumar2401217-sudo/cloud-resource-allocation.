@@ -1,0 +1,6 @@
+workload_id,cpu,ram
+WL-01,2,4
+WL-02,6,8
+WL-03,4,6
+WL-04,8,12
+WL-05,3,4
