@@ -4,13 +4,13 @@ from .optimizer_utils import fitness, make_result
 
 
 def gwo(workloads, virtual_machines, wolves=20, iterations=40):
-
     if not workloads or not virtual_machines:
-        return make_result("GWO", [], workloads, virtual_machines)
+        return make_result(
+            "GWO", [], workloads, virtual_machines
+        )
 
     n = len(workloads)
     m = len(virtual_machines)
-
     wolves = max(3, wolves)
 
     population = [
@@ -25,7 +25,6 @@ def gwo(workloads, virtual_machines, wolves=20, iterations=40):
         ]
 
     for iteration in range(iterations):
-
         population.sort(
             key=lambda p: fitness(
                 decode(p), workloads, virtual_machines
@@ -38,19 +37,18 @@ def gwo(workloads, virtual_machines, wolves=20, iterations=40):
 
         a = 2 - (2 * iteration / max(iterations, 1))
 
-        new_population = [alpha[:], beta[:], delta[:]]
+        new_population = [
+            alpha[:], beta[:], delta[:]
+        ]
 
         for i in range(3, wolves):
-
             position = population[i]
             new_position = []
 
             for d in range(n):
-
                 values = []
 
                 for leader in (alpha, beta, delta):
-
                     r1 = random.random()
                     r2 = random.random()
 
@@ -66,11 +64,7 @@ def gwo(workloads, virtual_machines, wolves=20, iterations=40):
                     )
 
                 updated = sum(values) / 3
-
-                updated = max(
-                    0, min(m - 1, updated)
-                )
-
+                updated = max(0, min(m - 1, updated))
                 new_position.append(updated)
 
             new_population.append(new_position)

@@ -1,6 +1,6 @@
 
 import random
-from .optimizer_utils import fitness, make_result
+from .optimizer_utils import fitness, make_result, random_candidate
 
 
 def dominates(a, b):
@@ -22,13 +22,11 @@ def fast_non_dominated_sort(population, workloads, virtual_machines):
 
     for p in range(len(population)):
         for q in range(len(population)):
-
             if p == q:
                 continue
 
             if dominates(scores[p], scores[q]):
                 dominated[p].append(q)
-
             elif dominates(scores[q], scores[p]):
                 domination_count[p] += 1
 
@@ -38,11 +36,9 @@ def fast_non_dominated_sort(population, workloads, virtual_machines):
     i = 0
 
     while i < len(fronts) and fronts[i]:
-
         next_front = []
 
         for p in fronts[i]:
-
             for q in dominated[p]:
                 domination_count[q] -= 1
 
@@ -58,14 +54,12 @@ def fast_non_dominated_sort(population, workloads, virtual_machines):
 
 
 def crowding_distance(front, scores):
-
     distance = {i: 0.0 for i in front}
 
     if len(front) <= 2:
         return {i: float("inf") for i in front}
 
     for objective in range(len(scores[0])):
-
         ordered = sorted(
             front,
             key=lambda i: scores[i][objective]
@@ -81,7 +75,6 @@ def crowding_distance(front, scores):
             continue
 
         for j in range(1, len(ordered) - 1):
-
             previous = scores[ordered[j - 1]][objective]
             following = scores[ordered[j + 1]][objective]
 
@@ -102,37 +95,28 @@ def nsga2(workloads, virtual_machines,
 
     n = len(workloads)
     m = len(virtual_machines)
-
     size = max(4, population_size)
 
     population = [
-        [random.randrange(m) for _ in range(n)]
+        random_candidate(workloads, m)
         for _ in range(size)
     ]
 
     for generation in range(generations):
-
         fronts, scores = fast_non_dominated_sort(
             population, workloads, virtual_machines
         )
 
-        distances = {}
-
-        for front in fronts:
-            distances.update(
-                crowding_distance(front, scores)
-            )
-
         ranked = []
 
         for front in fronts:
-            ranked.extend(
-                sorted(
-                    front,
-                    key=lambda i: distances[i],
-                    reverse=True
-                )
-            )
+            distances = crowding_distance(front, scores)
+
+            ranked.extend(sorted(
+                front,
+                key=lambda i: distances[i],
+                reverse=True
+            ))
 
         parents = [
             population[i][:]
@@ -142,7 +126,6 @@ def nsga2(workloads, virtual_machines,
         offspring = []
 
         while len(offspring) < size:
-
             p1, p2 = random.sample(parents, 2)
 
             if n > 1:
@@ -152,8 +135,7 @@ def nsga2(workloads, virtual_machines,
                 child = p1[:]
 
             for i in range(n):
-
-                if random.random() < 0.12:
+                if random.random() < 0.15:
                     child[i] = random.randrange(m)
 
             offspring.append(child)
@@ -167,7 +149,6 @@ def nsga2(workloads, virtual_machines,
         new_population = []
 
         for front in fronts:
-
             distances = crowding_distance(front, scores)
 
             ordered = sorted(
@@ -177,32 +158,18 @@ def nsga2(workloads, virtual_machines,
             )
 
             for index in ordered:
-
                 if len(new_population) < size:
                     new_population.append(combined[index][:])
 
         population = new_population
 
-    fronts, scores = fast_non_dominated_sort(
-        population, workloads, virtual_machines
-    )
-
-    best_front = fronts[0]
-
-    distances = crowding_distance(best_front, scores)
-
-    best_index = min(
-        best_front,
-        key=lambda i: (
-            scores[i][0],
-            scores[i][1],
-            -distances[i]
+    best = min(
+        population,
+        key=lambda p: fitness(
+            p, workloads, virtual_machines
         )
     )
 
     return make_result(
-        "NSGA-II",
-        population[best_index],
-        workloads,
-        virtual_machines
+        "NSGA-II", best, workloads, virtual_machines
     )

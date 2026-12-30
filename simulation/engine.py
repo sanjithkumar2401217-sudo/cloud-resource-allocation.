@@ -1,3 +1,4 @@
+
 from algorithms.first_fit import first_fit
 from algorithms.best_fit import best_fit
 from algorithms.nsga2 import nsga2
@@ -27,4 +28,6 @@ def run_allocation(algorithm, workloads, virtual_machines):
         return gwo(workloads, virtual_machines)
 
     else:
-        raise ValueError(f"Unsupported algorithm: {algorithm}")
+        raise ValueError(
+            f"Unsupported algorithm: {algorithm}"
+        )

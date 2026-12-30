@@ -4,19 +4,23 @@ from .optimizer_utils import fitness, make_result
 
 
 def pso(workloads, virtual_machines, particles=25, iterations=40):
-
     if not workloads or not virtual_machines:
-        return make_result("PSO", [], workloads, virtual_machines)
+        return make_result(
+            "PSO", [], workloads, virtual_machines
+        )
 
     n = len(workloads)
     m = len(virtual_machines)
+    particles = max(3, particles)
 
     positions = [
         [random.uniform(0, m - 1) for _ in range(n)]
         for _ in range(particles)
     ]
 
-    velocities = [[0.0] * n for _ in range(particles)]
+    velocities = [
+        [0.0] * n for _ in range(particles)
+    ]
 
     def decode(position):
         return [
@@ -39,18 +43,19 @@ def pso(workloads, virtual_machines, particles=25, iterations=40):
     global_best = personal_best[best_index][:]
 
     for iteration in range(iterations):
-
         for i in range(particles):
-
             for d in range(n):
-
                 r1 = random.random()
                 r2 = random.random()
 
                 velocities[i][d] = (
                     0.5 * velocities[i][d]
-                    + 1.5 * r1 * (personal_best[i][d] - positions[i][d])
-                    + 1.5 * r2 * (global_best[d] - positions[i][d])
+                    + 1.5 * r1 * (
+                        personal_best[i][d] - positions[i][d]
+                    )
+                    + 1.5 * r2 * (
+                        global_best[d] - positions[i][d]
+                    )
                 )
 
                 positions[i][d] += velocities[i][d]

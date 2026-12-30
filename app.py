@@ -15,23 +15,21 @@ st.set_page_config(
 
 apply_theme()
 
-# Dashboard heading
 st.title("CLOUD RESOURCE ALLOCATION")
 st.caption("Strategy Evaluation and Simulation Platform")
-
 st.divider()
 
 # Initialize project data
 if "vms" not in st.session_state:
-    st.session_state.vms = [dict(x) for x in SAMPLE_VMS]
+    st.session_state.vms = [dict(vm) for vm in SAMPLE_VMS]
 
 if "workloads" not in st.session_state:
-    st.session_state.workloads = [dict(x) for x in SAMPLE_WORKLOADS]
+    st.session_state.workloads = [dict(w) for w in SAMPLE_WORKLOADS]
 
 vms = st.session_state.vms
 workloads = st.session_state.workloads
 
-# Dashboard overview
+# Dashboard Overview
 st.subheader("Dashboard Overview")
 
 total_vms = len(vms)
@@ -39,16 +37,16 @@ total_workloads = len(workloads)
 total_cpu = sum(vm["cpu"] for vm in vms)
 total_ram = sum(vm["ram"] for vm in vms)
 
-col1, col2, col3, col4 = st.columns(4)
+c1, c2, c3, c4 = st.columns(4)
 
-col1.metric("Virtual Machines", total_vms)
-col2.metric("Total Workloads", total_workloads)
-col3.metric("Available CPU Cores", total_cpu)
-col4.metric("Available RAM (GB)", total_ram)
+c1.metric("Virtual Machines", total_vms)
+c2.metric("Total Workloads", total_workloads)
+c3.metric("Available CPU Cores", total_cpu)
+c4.metric("Available RAM (GB)", total_ram)
 
 st.divider()
 
-# Resource configuration
+# Resource Configuration
 st.subheader("Resource Configuration")
 
 left, right = st.columns(2)
@@ -71,7 +69,198 @@ with right:
 
 st.divider()
 
-# Algorithm selection
+# Workload Management
+st.subheader("Workload Management")
+
+add_tab, edit_tab, delete_tab = st.tabs([
+    "Add Workload",
+    "Edit Workload",
+    "Delete Workload"
+])
+
+# Add Workload
+with add_tab:
+    with st.form("add_workload_form"):
+
+        workload_id = st.text_input(
+            "Workload ID",
+            placeholder="WL-06"
+        )
+
+        cpu = st.number_input(
+            "Required CPU Cores",
+            min_value=1,
+            value=2
+        )
+
+        ram = st.number_input(
+            "Required RAM (GB)",
+            min_value=1,
+            value=4
+        )
+
+        add_button = st.form_submit_button(
+            "Add Workload",
+            type="primary"
+        )
+
+        if add_button:
+
+            workload_id = workload_id.strip()
+
+            existing_ids = [
+                w["workload_id"]
+                for w in st.session_state.workloads
+            ]
+
+            if not workload_id:
+                st.error("Please enter a Workload ID.")
+
+            elif workload_id in existing_ids:
+                st.error("This Workload ID already exists.")
+
+            else:
+                st.session_state.workloads.append({
+                    "workload_id": workload_id,
+                    "cpu": cpu,
+                    "ram": ram
+                })
+
+                st.session_state.pop("last_result", None)
+                st.session_state.pop("last_algorithm", None)
+                st.session_state.pop("comparison_results", None)
+                st.session_state.pop("comparison_details", None)
+
+                st.success(
+                    f"{workload_id} added successfully!"
+                )
+
+                st.rerun()
+
+
+# Edit Workload
+with edit_tab:
+
+    if st.session_state.workloads:
+
+        workload_ids = [
+            w["workload_id"]
+            for w in st.session_state.workloads
+        ]
+
+        selected_id = st.selectbox(
+            "Select Workload to Edit",
+            workload_ids,
+            key="edit_workload_select"
+        )
+
+        selected_workload = next(
+            w for w in st.session_state.workloads
+            if w["workload_id"] == selected_id
+        )
+
+        with st.form("edit_workload_form"):
+
+            new_cpu = st.number_input(
+                "Required CPU Cores",
+                min_value=1,
+                value=int(selected_workload["cpu"]),
+                key="edit_cpu"
+            )
+
+            new_ram = st.number_input(
+                "Required RAM (GB)",
+                min_value=1,
+                value=int(selected_workload["ram"]),
+                key="edit_ram"
+            )
+
+            edit_button = st.form_submit_button(
+                "Update Workload",
+                type="primary"
+            )
+
+            if edit_button:
+
+                selected_workload["cpu"] = new_cpu
+                selected_workload["ram"] = new_ram
+
+                st.session_state.pop("last_result", None)
+                st.session_state.pop("last_algorithm", None)
+                st.session_state.pop("comparison_results", None)
+                st.session_state.pop("comparison_details", None)
+
+                st.success(
+                    f"{selected_id} updated successfully!"
+                )
+
+                st.rerun()
+
+    else:
+        st.info("No workloads available to edit.")
+
+
+# Delete Workload
+with delete_tab:
+
+    if st.session_state.workloads:
+
+        delete_id = st.selectbox(
+            "Select Workload to Delete",
+            [
+                w["workload_id"]
+                for w in st.session_state.workloads
+            ],
+            key="delete_workload_select"
+        )
+
+        if st.button(
+            "Delete Workload",
+            type="primary"
+        ):
+
+            st.session_state.workloads = [
+                w for w in st.session_state.workloads
+                if w["workload_id"] != delete_id
+            ]
+
+            st.session_state.pop("last_result", None)
+            st.session_state.pop("last_algorithm", None)
+            st.session_state.pop("comparison_results", None)
+            st.session_state.pop("comparison_details", None)
+
+            st.success(
+                f"{delete_id} deleted successfully!"
+            )
+
+            st.rerun()
+
+    else:
+        st.info("No workloads available to delete.")
+
+
+# Updated Workload List
+st.subheader("Current Workload List")
+
+if st.session_state.workloads:
+
+    st.dataframe(
+        pd.DataFrame(st.session_state.workloads),
+        hide_index=True,
+        width="stretch"
+    )
+
+else:
+    st.warning("No workloads available. Add a workload to continue.")
+
+st.metric(
+    "Current Total Workloads",
+    len(st.session_state.workloads)
+)
+
+st.divider()
+
+# Algorithm Selection
 st.subheader("Allocation Strategy")
 
 algorithms = [
@@ -90,31 +279,44 @@ algorithm = st.selectbox(
 
 descriptions = {
     "First Fit": "Allocates each workload to the first VM with sufficient resources.",
-    "Best Fit": "Selects a suitable VM that minimizes the remaining resource space.",
+    "Best Fit": "Selects a suitable VM that minimizes remaining resource space.",
     "NSGA-II": "Uses multi-objective evolutionary optimization.",
-    "PSO": "Uses particle swarm optimization to search for suitable allocations.",
-    "ACO": "Uses ant colony optimization and pheromone-based search.",
-    "GWO": "Uses grey wolf optimization to search for better allocations."
+    "PSO": "Uses particle swarm optimization.",
+    "ACO": "Uses ant colony optimization.",
+    "GWO": "Uses grey wolf optimization."
 }
 
 st.info(descriptions[algorithm])
 
-if st.button("Run Allocation Simulation", type="primary", width="stretch"):
+if st.button(
+    "Run Allocation Simulation",
+    type="primary",
+    width="stretch"
+):
 
-    try:
-        result = run_allocation(
-            algorithm,
-            workloads,
-            vms
-        )
+    if not workloads:
+        st.warning("Please add at least one workload.")
 
-        st.session_state.last_result = result
-        st.session_state.last_algorithm = algorithm
+    elif not vms:
+        st.warning("Please add at least one virtual machine.")
 
-    except Exception as error:
-        st.error(f"Simulation error: {error}")
+    else:
+        try:
 
-# Display simulation results
+            result = run_allocation(
+                algorithm,
+                workloads,
+                vms
+            )
+
+            st.session_state.last_result = result
+            st.session_state.last_algorithm = algorithm
+
+        except Exception as error:
+            st.error(f"Simulation error: {error}")
+
+
+# Display Simulation Results
 if "last_result" in st.session_state:
 
     result = st.session_state.last_result
@@ -123,28 +325,59 @@ if "last_result" in st.session_state:
     allocations = result.get("allocations", [])
     unallocated = result.get("unallocated", [])
 
-    allocated_count = len(allocations)
+    workload_map = {
+        workload["workload_id"]: workload
+        for workload in workloads
+    }
+
+    # Calculate VM-wise resource usage
+    vm_usage = {
+        vm["vm_id"]: {
+            "cpu": 0,
+            "ram": 0,
+            "workloads": 0
+        }
+        for vm in vms
+    }
+
+    allocated_ids = set()
+
+    for allocation in allocations:
+
+        workload_id = allocation["workload_id"]
+        vm_id = allocation["vm_id"]
+
+        if (
+            workload_id in workload_map
+            and vm_id in vm_usage
+            and workload_id not in allocated_ids
+        ):
+
+            workload = workload_map[workload_id]
+
+            vm_usage[vm_id]["cpu"] += workload["cpu"]
+            vm_usage[vm_id]["ram"] += workload["ram"]
+            vm_usage[vm_id]["workloads"] += 1
+
+            allocated_ids.add(workload_id)
+
     total = len(workloads)
+    allocated_count = len(allocated_ids)
+    unallocated_count = total - allocated_count
 
     success_rate = (
         allocated_count / total * 100
         if total else 0
     )
 
-    allocated_ids = {
-        item["workload_id"] for item in allocations
-    }
-
     used_cpu = sum(
-        workload["cpu"]
-        for workload in workloads
-        if workload["workload_id"] in allocated_ids
+        item["cpu"]
+        for item in vm_usage.values()
     )
 
     used_ram = sum(
-        workload["ram"]
-        for workload in workloads
-        if workload["workload_id"] in allocated_ids
+        item["ram"]
+        for item in vm_usage.values()
     )
 
     cpu_utilization = (
@@ -158,25 +391,124 @@ if "last_result" in st.session_state:
     )
 
     st.divider()
-    st.subheader(f"Simulation Results - {selected_algorithm}")
+
+    st.subheader(
+        f"Simulation Results - {selected_algorithm}"
+    )
 
     a, b, c = st.columns(3)
 
-    a.metric("Allocated Workloads", f"{allocated_count}/{total}")
-    b.metric("Unallocated Workloads", len(unallocated))
-    c.metric("Allocation Success", f"{success_rate:.1f}%")
+    a.metric(
+        "Allocated Workloads",
+        f"{allocated_count}/{total}"
+    )
 
-    st.subheader("Resource Utilization")
+    b.metric(
+        "Unallocated Workloads",
+        unallocated_count
+    )
+
+    c.metric(
+        "Allocation Success",
+        f"{success_rate:.2f}%"
+    )
+
+    # Overall Resource Utilization
+    st.subheader("Overall Resource Utilization")
 
     x, y = st.columns(2)
 
-    x.metric("CPU Utilization", f"{cpu_utilization:.2f}%")
-    y.metric("RAM Utilization", f"{ram_utilization:.2f}%")
+    x.metric(
+        "CPU Utilization",
+        f"{cpu_utilization:.2f}%"
+    )
 
+    y.metric(
+        "RAM Utilization",
+        f"{ram_utilization:.2f}%"
+    )
+
+    # Individual VM Utilization
+    st.subheader("Individual VM Resource Utilization")
+
+    vm_rows = []
+
+    for vm in vms:
+
+        vm_id = vm["vm_id"]
+
+        cpu_used = vm_usage[vm_id]["cpu"]
+        ram_used = vm_usage[vm_id]["ram"]
+
+        cpu_percent = (
+            cpu_used / vm["cpu"] * 100
+            if vm["cpu"] else 0
+        )
+
+        ram_percent = (
+            ram_used / vm["ram"] * 100
+            if vm["ram"] else 0
+        )
+
+        vm_rows.append({
+            "VM ID": vm_id,
+            "Allocated Workloads": vm_usage[vm_id]["workloads"],
+            "CPU Used": cpu_used,
+            "CPU Capacity": vm["cpu"],
+            "CPU Utilization (%)": round(cpu_percent, 2),
+            "RAM Used": ram_used,
+            "RAM Capacity": vm["ram"],
+            "RAM Utilization (%)": round(ram_percent, 2)
+        })
+
+    vm_df = pd.DataFrame(vm_rows)
+
+    st.dataframe(
+        vm_df,
+        hide_index=True,
+        width="stretch"
+    )
+
+    # VM Utilization Chart
+    if not vm_df.empty:
+
+        vm_chart_data = vm_df.melt(
+            id_vars="VM ID",
+            value_vars=[
+                "CPU Utilization (%)",
+                "RAM Utilization (%)"
+            ],
+            var_name="Resource",
+            value_name="Utilization"
+        )
+
+        fig = px.bar(
+            vm_chart_data,
+            x="VM ID",
+            y="Utilization",
+            color="Resource",
+            barmode="group",
+            title="CPU and RAM Utilization for Each VM",
+            range_y=[0, 100]
+        )
+
+        st.plotly_chart(
+            fig,
+            width="stretch"
+        )
+
+    # Allocation Details
     st.subheader("Workload Allocation Details")
 
-    if allocations:
-        allocation_df = pd.DataFrame(allocations)
+    if allocated_ids:
+
+        allocation_rows = [
+            allocation
+            for allocation in allocations
+            if allocation["workload_id"] in allocated_ids
+        ]
+
+        allocation_df = pd.DataFrame(allocation_rows)
 
         st.dataframe(
             allocation_df,
@@ -191,51 +523,57 @@ if "last_result" in st.session_state:
             .reset_index(name="Workloads")
         )
 
-        fig = px.bar(
+        fig2 = px.bar(
             counts,
             x="Virtual Machine",
             y="Workloads",
-            title="Workloads Assigned to Each VM",
-            color="Workloads",
-            color_continuous_scale=["#B8860B", "#FF3333"]
+            title="Workloads Assigned to Each VM"
         )
 
-        st.plotly_chart(fig, width="stretch")
-
-    if unallocated:
-        st.warning(
-            "Unallocated workloads: " +
-            ", ".join(map(str, unallocated))
+        st.plotly_chart(
+            fig2,
+            width="stretch"
         )
-    else:
-        st.success("All workloads were allocated successfully!")
 
-    # Download report
-    if allocations:
         st.download_button(
             "Download Allocation Report",
-            data=pd.DataFrame(allocations).to_csv(index=False),
+            data=allocation_df.to_csv(index=False),
             file_name="cloud_allocation_report.csv",
             mime="text/csv"
         )
 
+    if unallocated_count > 0:
+
+        allocated_workload_ids = allocated_ids
+
+        actual_unallocated = [
+            w["workload_id"]
+            for w in workloads
+            if w["workload_id"] not in allocated_workload_ids
+        ]
+
+        st.warning(
+            "Unallocated workloads: "
+            + ", ".join(actual_unallocated)
+        )
+
+    else:
+        st.success(
+            "All workloads were allocated successfully!"
+        )
+
 else:
-    st.info("Select an algorithm and click Run Allocation Simulation.")
+    st.info(
+        "Select an algorithm and click Run Allocation Simulation."
+    )
 
 st.divider()
 
-# Algorithm information
+# Algorithm Information
 st.subheader("Available Algorithms")
 
 algorithm_info = pd.DataFrame({
-    "Algorithm": [
-        "First Fit",
-        "Best Fit",
-        "NSGA-II",
-        "PSO",
-        "ACO",
-        "GWO"
-    ],
+    "Algorithm": algorithms,
     "Category": [
         "Heuristic",
         "Heuristic",
@@ -252,4 +590,6 @@ st.dataframe(
     width="stretch"
 )
 
-st.caption("Cloud Resource Allocation Strategy Evaluation and Simulation Platform")
+st.caption(
+    "Cloud Resource Allocation Strategy Evaluation and Simulation Platform"
+)

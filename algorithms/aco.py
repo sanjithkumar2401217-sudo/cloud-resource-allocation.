@@ -1,27 +1,31 @@
 
 import random
-from .optimizer_utils import fitness, make_result
+from .optimizer_utils import fitness, make_result, random_candidate
 
 
 def aco(workloads, virtual_machines, ants=20, iterations=40):
-
     if not workloads or not virtual_machines:
-        return make_result("ACO", [], workloads, virtual_machines)
+        return make_result(
+            "ACO", [], workloads, virtual_machines
+        )
 
     n = len(workloads)
     m = len(virtual_machines)
 
-    pheromone = [[1.0 for _ in range(m)] for _ in range(n)]
+    pheromone = [
+        [1.0 for _ in range(m)]
+        for _ in range(n)
+    ]
 
-    best_candidate = [0] * n
-    best_score = (float("inf"), float("inf"))
+    best_candidate = random_candidate(workloads, m)
+    best_score = fitness(
+        best_candidate, workloads, virtual_machines
+    )
 
     for iteration in range(iterations):
-
         solutions = []
 
         for ant in range(ants):
-
             candidate = []
 
             for i in range(n):
@@ -39,9 +43,7 @@ def aco(workloads, virtual_machines, ants=20, iterations=40):
                 candidate.append(selected)
 
             score = fitness(
-                candidate,
-                workloads,
-                virtual_machines
+                candidate, workloads, virtual_machines
             )
 
             solutions.append((candidate, score))
@@ -50,24 +52,22 @@ def aco(workloads, virtual_machines, ants=20, iterations=40):
                 best_score = score
                 best_candidate = candidate[:]
 
-        # Pheromone evaporation
         for i in range(n):
             for j in range(m):
-                pheromone[i][j] *= 0.85
+                pheromone[i][j] *= 0.80
 
-        # Pheromone update
         for candidate, score in solutions:
-
             quality = 1 / (
-                1 + score[0] * 100 + score[1]
+                1 + score[0] * 100
+                + score[1] + score[2]
             )
 
             for i, vm in enumerate(candidate):
                 pheromone[i][vm] += quality
 
+        for i, vm in enumerate(best_candidate):
+            pheromone[i][vm] += 0.1
+
     return make_result(
-        "ACO",
-        best_candidate,
-        workloads,
-        virtual_machines
+        "ACO", best_candidate, workloads, virtual_machines
     )
