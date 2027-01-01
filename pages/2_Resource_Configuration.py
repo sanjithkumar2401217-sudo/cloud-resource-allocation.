@@ -4,17 +4,24 @@ import pandas as pd
 
 from simulation.sample_data import SAMPLE_VMS
 from utils.theme import apply_theme
+from utils.database import initialize_database, save_vms, load_vms
 
 apply_theme()
+initialize_database()
 
 st.title("Resource Configuration")
 st.caption("Manage virtual machine CPU and RAM resources.")
 
-# Initialize VM data
+# Load VM data from SQLite when the application starts
 if "vms" not in st.session_state:
-    st.session_state.vms = [dict(vm) for vm in SAMPLE_VMS]
+    saved_vms = load_vms()
 
-# Current VM details
+    if saved_vms:
+        st.session_state.vms = saved_vms
+    else:
+        st.session_state.vms = [dict(vm) for vm in SAMPLE_VMS]
+        save_vms(st.session_state.vms)
+
 vms = st.session_state.vms
 
 st.subheader("Virtual Machine Overview")
@@ -46,7 +53,10 @@ st.subheader("Add Virtual Machine")
 
 with st.form("add_vm_form"):
 
-    vm_id = st.text_input("Virtual Machine ID", placeholder="Example: VM-04")
+    vm_id = st.text_input(
+        "Virtual Machine ID",
+        placeholder="Example: VM-04"
+    )
 
     col1, col2 = st.columns(2)
 
@@ -81,6 +91,8 @@ with st.form("add_vm_form"):
                 "cpu": int(cpu),
                 "ram": int(ram)
             })
+
+            save_vms(st.session_state.vms)
 
             st.success(f"{vm_id} added successfully!")
             st.rerun()
@@ -118,13 +130,17 @@ if vms:
             value=int(selected_vm["ram"])
         )
 
-        update_button = st.form_submit_button("Update Virtual Machine")
+        update_button = st.form_submit_button(
+            "Update Virtual Machine"
+        )
 
         if update_button:
             for vm in st.session_state.vms:
                 if vm["vm_id"] == selected_vm_id:
                     vm["cpu"] = int(edit_cpu)
                     vm["ram"] = int(edit_ram)
+
+            save_vms(st.session_state.vms)
 
             st.success(f"{selected_vm_id} updated successfully!")
             st.rerun()
@@ -148,6 +164,8 @@ if vms:
             vm for vm in st.session_state.vms
             if vm["vm_id"] != delete_vm_id
         ]
+
+        save_vms(st.session_state.vms)
 
         st.success(f"{delete_vm_id} deleted successfully!")
         st.rerun()
