@@ -6,12 +6,16 @@ import time
 from simulation.engine import run_allocation
 from metrics.calculator import calculate_metrics
 from utils.database import initialize_database, save_simulation
+from utils.theme import apply_theme
 
 st.set_page_config(
     page_title="Algorithm Simulation",
     page_icon="⚙️",
     layout="wide"
 )
+
+# Apply violet futuristic theme
+apply_theme()
 
 initialize_database()
 
@@ -164,7 +168,6 @@ if st.button(
 
         performance_score = float(metrics["success_rate"])
 
-        # Save simulation to SQLite
         save_simulation(
             algorithm=algorithm,
             allocated=metrics["allocated"],
@@ -173,7 +176,6 @@ if st.button(
             execution_time=execution_time
         )
 
-        # Save latest simulation in session state
         st.session_state["simulation_result"] = result
         st.session_state["simulation_metrics"] = metrics
         st.session_state["simulation_algorithm"] = algorithm
@@ -252,7 +254,6 @@ if "simulation_result" in st.session_state:
         f"{st.session_state['simulation_execution_time']:.6f} seconds"
     )
 
-    # Download allocation report
     report = pd.DataFrame(result["allocations"])
 
     st.download_button(
