@@ -1,15 +1,19 @@
 
 import streamlit as st
 import pandas as pd
+import time
 
 from simulation.engine import run_allocation
 from metrics.calculator import calculate_metrics
+from utils.database import initialize_database, save_simulation
 
 st.set_page_config(
     page_title="Algorithm Simulation",
     page_icon="⚙️",
     layout="wide"
 )
+
+initialize_database()
 
 st.title("Cloud Resource Allocation Simulation")
 st.caption("Configure virtual machines and workloads, then run an allocation algorithm.")
@@ -23,7 +27,7 @@ ALGORITHMS = [
     "GWO"
 ]
 
-# Algorithm selection
+# 1. Algorithm selection
 st.subheader("1. Select Allocation Algorithm")
 
 algorithm = st.selectbox(
@@ -31,7 +35,7 @@ algorithm = st.selectbox(
     ALGORITHMS
 )
 
-# Virtual machine configuration
+# 2. Virtual machine configuration
 st.subheader("2. Configure Virtual Machines")
 
 vm_count = st.number_input(
@@ -71,7 +75,7 @@ for i in range(int(vm_count)):
         "ram": int(ram)
     })
 
-# Workload configuration
+# 3. Workload configuration
 st.subheader("3. Configure Workloads")
 
 workload_count = st.number_input(
@@ -111,25 +115,39 @@ for i in range(int(workload_count)):
         "ram": int(ram)
     })
 
-# Show configurations
+# 4. Configuration summary
 st.subheader("4. Configuration Summary")
 
 col1, col2 = st.columns(2)
 
 with col1:
     st.write("Virtual Machines")
-    st.dataframe(pd.DataFrame(vms), hide_index=True, width="stretch")
+    st.dataframe(
+        pd.DataFrame(vms),
+        hide_index=True,
+        width="stretch"
+    )
 
 with col2:
     st.write("Workloads")
-    st.dataframe(pd.DataFrame(workloads), hide_index=True, width="stretch")
+    st.dataframe(
+        pd.DataFrame(workloads),
+        hide_index=True,
+        width="stretch"
+    )
 
-# Run simulation
+# 5. Run simulation
 st.subheader("5. Run Simulation")
 
-if st.button("Run Simulation", type="primary", width="stretch"):
+if st.button(
+    "Run Simulation",
+    type="primary",
+    width="stretch"
+):
 
     try:
+        start_time = time.perf_counter()
+
         result = run_allocation(
             algorithm,
             workloads,
@@ -142,29 +160,62 @@ if st.button("Run Simulation", type="primary", width="stretch"):
             vms
         )
 
+        execution_time = time.perf_counter() - start_time
+
+        performance_score = float(metrics["success_rate"])
+
+        # Save simulation to SQLite
+        save_simulation(
+            algorithm=algorithm,
+            allocated=metrics["allocated"],
+            unallocated=metrics["unallocated"],
+            performance_score=performance_score,
+            execution_time=execution_time
+        )
+
+        # Save latest simulation in session state
         st.session_state["simulation_result"] = result
         st.session_state["simulation_metrics"] = metrics
         st.session_state["simulation_algorithm"] = algorithm
+        st.session_state["simulation_execution_time"] = execution_time
+        st.session_state["simulation_vms"] = vms.copy()
+        st.session_state["simulation_workloads"] = workloads.copy()
+
+        st.success(
+            "Simulation completed and saved to SQLite database!"
+        )
 
     except Exception as error:
         st.error(f"Simulation failed: {error}")
 
-# Display results
+# 6. Display results
 if "simulation_result" in st.session_state:
 
     result = st.session_state["simulation_result"]
     metrics = st.session_state["simulation_metrics"]
 
     st.divider()
+
     st.subheader(
         f"6. Results - {st.session_state['simulation_algorithm']}"
     )
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric("Allocated Workloads", metrics["allocated"])
-    col2.metric("Unallocated Workloads", metrics["unallocated"])
-    col3.metric("Allocation Success", f"{metrics['success_rate']}%")
+    col1.metric(
+        "Allocated Workloads",
+        metrics["allocated"]
+    )
+
+    col2.metric(
+        "Unallocated Workloads",
+        metrics["unallocated"]
+    )
+
+    col3.metric(
+        "Allocation Success",
+        f"{metrics['success_rate']}%"
+    )
 
     st.subheader("Allocation Results")
 
@@ -176,8 +227,8 @@ if "simulation_result" in st.session_state:
 
     if result["unallocated"]:
         st.warning(
-            "Unallocated workloads: " +
-            ", ".join(result["unallocated"])
+            "Unallocated workloads: "
+            + ", ".join(result["unallocated"])
         )
     else:
         st.success("All workloads allocated successfully!")
@@ -194,6 +245,11 @@ if "simulation_result" in st.session_state:
     col2.metric(
         "RAM Utilization",
         f"{metrics['ram_utilization']}%"
+    )
+
+    st.metric(
+        "Execution Time",
+        f"{st.session_state['simulation_execution_time']:.6f} seconds"
     )
 
     # Download allocation report

@@ -2,6 +2,7 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import time
 
 from simulation.engine import run_allocation
 from simulation.sample_data import SAMPLE_VMS, SAMPLE_WORKLOADS
@@ -16,7 +17,16 @@ st.set_page_config(
 apply_theme()
 
 st.title("ALGORITHM COMPARISON")
-st.caption("Compare six cloud resource allocation algorithms.")
+st.caption("Compare six cloud resource allocation algorithms using performance metrics and Explainable AI.")
+
+ALGORITHMS = [
+    "First Fit",
+    "Best Fit",
+    "NSGA-II",
+    "PSO",
+    "ACO",
+    "GWO"
+]
 
 # --------------------------------------------------
 # SESSION DATA
@@ -26,19 +36,16 @@ if "vms" not in st.session_state:
     st.session_state.vms = [dict(vm) for vm in SAMPLE_VMS]
 
 if "workloads" not in st.session_state:
-    st.session_state.workloads = [dict(w) for w in SAMPLE_WORKLOADS]
+    st.session_state.workloads = [
+        dict(w) for w in SAMPLE_WORKLOADS
+    ]
 
 vms = [dict(vm) for vm in st.session_state.vms]
 workloads = [dict(w) for w in st.session_state.workloads]
 
-algorithms = [
-    "First Fit",
-    "Best Fit",
-    "NSGA-II",
-    "PSO",
-    "ACO",
-    "GWO"
-]
+if not vms or not workloads:
+    st.warning("Please configure virtual machines and workloads first.")
+    st.stop()
 
 total_cpu = sum(vm["cpu"] for vm in vms)
 total_ram = sum(vm["ram"] for vm in vms)
@@ -64,11 +71,18 @@ c5, c6 = st.columns(2)
 c5.metric("CPU Required", total_required_cpu)
 c6.metric("RAM Required", f"{total_required_ram} GB")
 
+with st.expander("View Virtual Machine Configuration"):
+    st.dataframe(
+        pd.DataFrame(vms),
+        hide_index=True,
+        width="stretch"
+    )
+
 with st.expander("View Workload Configuration"):
     st.dataframe(
         pd.DataFrame(workloads),
-        use_container_width=True,
-        hide_index=True
+        hide_index=True,
+        width="stretch"
     )
 
 # --------------------------------------------------
@@ -76,8 +90,6 @@ with st.expander("View Workload Configuration"):
 # --------------------------------------------------
 
 def calculate_metrics(algorithm, result, workloads, vms):
-
-    allocations = result.get("allocations", [])
 
     workload_map = {
         w["workload_id"]: w for w in workloads
@@ -92,25 +104,48 @@ def calculate_metrics(algorithm, result, workloads, vms):
         for vm in vms
     }
 
-    allocated_ids = set()
+    vm_map = {
+        vm["vm_id"]: vm for vm in vms
+    }
 
+    allocated_ids = set()
+    invalid_allocations = []
+
+    allocations = result.get("allocations", [])
+
+    # Validate and calculate allocations
     for allocation in allocations:
 
-        wid = allocation["workload_id"]
-        vm_id = allocation["vm_id"]
+        wid = allocation.get("workload_id")
+        vm_id = allocation.get("vm_id")
 
         if wid not in workload_map:
+            invalid_allocations.append(str(wid))
             continue
 
-        if wid in allocated_ids or vm_id not in vm_usage:
+        if vm_id not in vm_usage:
+            invalid_allocations.append(str(wid))
+            continue
+
+        if wid in allocated_ids:
+            invalid_allocations.append(str(wid))
             continue
 
         workload = workload_map[wid]
+        vm = vm_map[vm_id]
+
+        new_cpu = vm_usage[vm_id]["cpu"] + workload["cpu"]
+        new_ram = vm_usage[vm_id]["ram"] + workload["ram"]
+
+        # Check VM capacity
+        if new_cpu > vm["cpu"] or new_ram > vm["ram"]:
+            invalid_allocations.append(str(wid))
+            continue
 
         allocated_ids.add(wid)
 
-        vm_usage[vm_id]["cpu"] += workload["cpu"]
-        vm_usage[vm_id]["ram"] += workload["ram"]
+        vm_usage[vm_id]["cpu"] = new_cpu
+        vm_usage[vm_id]["ram"] = new_ram
         vm_usage[vm_id]["count"] += 1
 
     total_workloads = len(workloads)
@@ -130,7 +165,6 @@ def calculate_metrics(algorithm, result, workloads, vms):
         usage["ram"] for usage in vm_usage.values()
     )
 
-    # Overall resource utilization
     cpu_utilization = (
         used_cpu / total_cpu * 100
         if total_cpu else 0
@@ -141,7 +175,6 @@ def calculate_metrics(algorithm, result, workloads, vms):
         if total_ram else 0
     )
 
-    # Individual VM utilization
     cpu_values = []
     ram_values = []
 
@@ -176,7 +209,6 @@ def calculate_metrics(algorithm, result, workloads, vms):
             "Workloads Allocated": usage["count"]
         })
 
-    # Average utilization across VMs
     avg_vm_cpu = (
         sum(cpu_values) / len(cpu_values)
         if cpu_values else 0
@@ -190,7 +222,6 @@ def calculate_metrics(algorithm, result, workloads, vms):
     max_vm_cpu = max(cpu_values, default=0)
     max_vm_ram = max(ram_values, default=0)
 
-    # Load imbalance
     def calculate_spread(values):
 
         if not values:
@@ -208,6 +239,14 @@ def calculate_metrics(algorithm, result, workloads, vms):
         + calculate_spread(ram_values)
     ) / 2
 
+    # Resource wastage is the average unused CPU and RAM capacity.
+    cpu_wastage = max(0, 100 - cpu_utilization)
+    ram_wastage = max(0, 100 - ram_utilization)
+
+    resource_wastage = (
+        cpu_wastage + ram_wastage
+    ) / 2
+
     return {
         "Algorithm": algorithm,
         "Allocated": allocated,
@@ -220,6 +259,10 @@ def calculate_metrics(algorithm, result, workloads, vms):
         "Maximum VM CPU (%)": round(max_vm_cpu, 2),
         "Maximum VM RAM (%)": round(max_vm_ram, 2),
         "Load Imbalance (%)": round(load_imbalance, 2),
+        "CPU Wastage (%)": round(cpu_wastage, 2),
+        "RAM Wastage (%)": round(ram_wastage, 2),
+        "Resource Wastage (%)": round(resource_wastage, 2),
+        "Invalid Allocations": len(invalid_allocations),
         "vm_details": vm_details
     }
 
@@ -229,59 +272,115 @@ def calculate_metrics(algorithm, result, workloads, vms):
 # --------------------------------------------------
 
 st.divider()
-
 st.subheader("Run Algorithm Comparison")
 
 if st.button(
     "🚀 Run All Algorithm Comparisons",
     type="primary",
-    use_container_width=True
+    width="stretch"
 ):
 
     comparison_results = []
     detailed_results = {}
     all_vm_details = []
+    errors = {}
 
     progress = st.progress(0)
+    status = st.empty()
 
-    for index, algorithm in enumerate(algorithms):
+    for index, algorithm in enumerate(ALGORITHMS):
 
-        result = run_allocation(
-            algorithm,
-            [dict(w) for w in workloads],
-            [dict(vm) for vm in vms]
-        )
+        status.write(f"Running {algorithm}...")
 
-        metrics = calculate_metrics(
-            algorithm,
-            result,
-            workloads,
-            vms
-        )
+        try:
+            start_time = time.perf_counter()
 
-        all_vm_details.extend(metrics["vm_details"])
+            result = run_allocation(
+                algorithm,
+                [dict(w) for w in workloads],
+                [dict(vm) for vm in vms]
+            )
 
-        comparison_results.append({
-            key: value
-            for key, value in metrics.items()
-            if key != "vm_details"
-        })
+            execution_time = time.perf_counter() - start_time
 
-        detailed_results[algorithm] = result
+            metrics = calculate_metrics(
+                algorithm,
+                result,
+                workloads,
+                vms
+            )
 
-        progress.progress((index + 1) / len(algorithms))
+            metrics["Execution Time (seconds)"] = round(
+                execution_time, 8
+            )
+
+            all_vm_details.extend(metrics["vm_details"])
+
+            comparison_results.append({
+                key: value
+                for key, value in metrics.items()
+                if key != "vm_details"
+            })
+
+            detailed_results[algorithm] = result
+
+        except Exception as error:
+            errors[algorithm] = str(error)
+
+        progress.progress((index + 1) / len(ALGORITHMS))
 
     st.session_state.comparison_results = comparison_results
     st.session_state.detailed_results = detailed_results
     st.session_state.vm_comparison_details = all_vm_details
+    st.session_state.comparison_errors = errors
 
-    st.success("All algorithm comparisons completed!")
+    st.session_state.comparison_signature = (
+        tuple(
+            (vm["vm_id"], vm["cpu"], vm["ram"])
+            for vm in vms
+        ),
+        tuple(
+            (w["workload_id"], w["cpu"], w["ram"])
+            for w in workloads
+        )
+    )
+
+    status.empty()
+    st.success("Algorithm comparison completed!")
+
+    if errors:
+        st.warning("Some algorithms could not complete.")
+        for name, error in errors.items():
+            st.error(f"{name}: {error}")
 
 # --------------------------------------------------
 # DISPLAY RESULTS
 # --------------------------------------------------
 
-if "comparison_results" in st.session_state:
+current_signature = (
+    tuple(
+        (vm["vm_id"], vm["cpu"], vm["ram"])
+        for vm in vms
+    ),
+    tuple(
+        (w["workload_id"], w["cpu"], w["ram"])
+        for w in workloads
+    )
+)
+
+if (
+    "comparison_results" in st.session_state
+    and st.session_state.get("comparison_signature") != current_signature
+):
+    st.warning(
+        "VM or workload configuration has changed. "
+        "Run the comparison again to get updated results."
+    )
+
+elif (
+    "comparison_results" in st.session_state
+    and st.session_state.comparison_results
+):
 
     comparison_df = pd.DataFrame(
         st.session_state.comparison_results
@@ -294,11 +393,9 @@ if "comparison_results" in st.session_state:
         "Success Rate (%)",
         "CPU Utilization (%)",
         "RAM Utilization (%)",
-        "Average VM CPU (%)",
-        "Average VM RAM (%)",
-        "Maximum VM CPU (%)",
-        "Maximum VM RAM (%)",
-        "Load Imbalance (%)"
+        "Load Imbalance (%)",
+        "Resource Wastage (%)",
+        "Execution Time (seconds)"
     ]
 
     st.divider()
@@ -306,8 +403,8 @@ if "comparison_results" in st.session_state:
 
     st.dataframe(
         comparison_df[display_columns],
-        use_container_width=True,
-        hide_index=True
+        hide_index=True,
+        width="stretch"
     )
 
     # --------------------------------------------------
@@ -315,7 +412,7 @@ if "comparison_results" in st.session_state:
     # --------------------------------------------------
 
     st.divider()
-    st.subheader("🏆 Best Algorithm Recommendation")
+    st.subheader("🏆 Explainable AI - Best Algorithm Recommendation")
 
     ranking_df = comparison_df.copy()
 
@@ -373,28 +470,59 @@ if "comparison_results" in st.session_state:
                 "Algorithm",
                 "Success Rate (%)",
                 "Load Imbalance (%)",
+                "Resource Wastage (%)",
+                "Execution Time (seconds)",
                 "Overall Score (%)"
             ]
         ],
-        use_container_width=True,
-        hide_index=True
+        hide_index=True,
+        width="stretch"
     )
 
-    best = ranking_df.iloc[0]
+    # Detect ties
+    highest_score = ranking_df["Overall Score (%)"].max()
 
-    st.success(
-        f"Recommended Algorithm: {best['Algorithm']}"
-    )
+    winners = ranking_df[
+        ranking_df["Overall Score (%)"] == highest_score
+    ]
 
-    st.metric(
-        "Overall Performance Score",
-        f"{best['Overall Score (%)']:.2f}%"
-    )
+    if len(winners) == 1:
 
-    st.write(
-        f"**Reason:** {best['Algorithm']} achieved "
-        f"{best['Success Rate (%)']}% success rate "
-        f"with {best['Load Imbalance (%)']}% load imbalance."
+        best = winners.iloc[0]
+
+        st.success(
+            f"Recommended Algorithm: {best['Algorithm']}"
+        )
+
+        st.metric(
+            "Overall Performance Score",
+            f"{best['Overall Score (%)']:.2f}%"
+        )
+
+        st.write(
+            f"**Explanation:** {best['Algorithm']} achieved "
+            f"{best['Success Rate (%)']}% allocation success, "
+            f"{best['Load Imbalance (%)']}% load imbalance, "
+            f"and {best['Resource Wastage (%)']}% resource wastage."
+        )
+
+    else:
+
+        st.info(
+            "Multiple algorithms achieved the same highest overall score."
+        )
+
+        st.write(
+            "Tied algorithms: "
+            + ", ".join(winners["Algorithm"].tolist())
+        )
+
+    st.caption(
+        "Scoring method: Success 50%, load balance 25%, "
+        "peak CPU headroom 12.5%, peak RAM headroom 12.5%. "
+        "Execution time is displayed separately and is not included "
+        "in the weighted score. This is a rule-based recommendation, "
+        "not a trained machine-learning model."
     )
 
     # --------------------------------------------------
@@ -420,7 +548,7 @@ if "comparison_results" in st.session_state:
 
         st.plotly_chart(
             fig1,
-            use_container_width=True
+            width="stretch"
         )
 
     with col2:
@@ -433,12 +561,12 @@ if "comparison_results" in st.session_state:
                 "RAM Utilization (%)"
             ],
             barmode="group",
-            title="Overall CPU and RAM Utilization"
+            title="CPU and RAM Utilization"
         )
 
         st.plotly_chart(
             fig2,
-            use_container_width=True
+            width="stretch"
         )
 
     col3, col4 = st.columns(2)
@@ -448,17 +576,16 @@ if "comparison_results" in st.session_state:
         fig3 = px.bar(
             comparison_df,
             x="Algorithm",
-            y=[
-                "Average VM CPU (%)",
-                "Average VM RAM (%)"
-            ],
-            barmode="group",
-            title="Average VM Resource Utilization"
+            y="Execution Time (seconds)",
+            color="Algorithm",
+            title="Algorithm Execution Time"
         )
+
+        fig3.update_layout(showlegend=False)
 
         st.plotly_chart(
             fig3,
-            use_container_width=True
+            width="stretch"
         )
 
     with col4:
@@ -475,8 +602,39 @@ if "comparison_results" in st.session_state:
 
         st.plotly_chart(
             fig4,
-            use_container_width=True
+            width="stretch"
         )
+
+    # --------------------------------------------------
+    # RESOURCE WASTAGE
+    # --------------------------------------------------
+
+    st.divider()
+    st.subheader("Resource Wastage Comparison")
+
+    wastage_df = comparison_df[
+        [
+            "Algorithm",
+            "CPU Wastage (%)",
+            "RAM Wastage (%)"
+        ]
+    ]
+
+    wastage_fig = px.bar(
+        wastage_df,
+        x="Algorithm",
+        y=[
+            "CPU Wastage (%)",
+            "RAM Wastage (%)"
+        ],
+        barmode="group",
+        title="Unused CPU and RAM Capacity"
+    )
+
+    st.plotly_chart(
+        wastage_fig,
+        width="stretch"
+    )
 
     # --------------------------------------------------
     # VM-WISE COMPARISON
@@ -489,52 +647,54 @@ if "comparison_results" in st.session_state:
         st.session_state.vm_comparison_details
     )
 
-    selected_algorithm = st.selectbox(
-        "Select Algorithm",
-        algorithms
-    )
+    if not vm_df.empty:
 
-    selected_vm_df = vm_df[
-        vm_df["Algorithm"] == selected_algorithm
-    ]
+        selected_algorithm = st.selectbox(
+            "Select Algorithm",
+            vm_df["Algorithm"].unique().tolist()
+        )
 
-    st.dataframe(
-        selected_vm_df,
-        use_container_width=True,
-        hide_index=True
-    )
+        selected_vm_df = vm_df[
+            vm_df["Algorithm"] == selected_algorithm
+        ]
 
-    vm_col1, vm_col2 = st.columns(2)
-
-    with vm_col1:
-
-        cpu_fig = px.bar(
+        st.dataframe(
             selected_vm_df,
-            x="VM ID",
-            y="CPU Utilization (%)",
-            title=f"{selected_algorithm} - VM CPU Utilization",
-            text_auto=True
+            hide_index=True,
+            width="stretch"
         )
 
-        st.plotly_chart(
-            cpu_fig,
-            use_container_width=True
-        )
+        vm_col1, vm_col2 = st.columns(2)
 
-    with vm_col2:
+        with vm_col1:
 
-        ram_fig = px.bar(
-            selected_vm_df,
-            x="VM ID",
-            y="RAM Utilization (%)",
-            title=f"{selected_algorithm} - VM RAM Utilization",
-            text_auto=True
-        )
+            cpu_fig = px.bar(
+                selected_vm_df,
+                x="VM ID",
+                y="CPU Utilization (%)",
+                title=f"{selected_algorithm} - VM CPU Utilization",
+                text_auto=True
+            )
 
-        st.plotly_chart(
-            ram_fig,
-            use_container_width=True
-        )
+            st.plotly_chart(
+                cpu_fig,
+                width="stretch"
+            )
+
+        with vm_col2:
+
+            ram_fig = px.bar(
+                selected_vm_df,
+                x="VM ID",
+                y="RAM Utilization (%)",
+                title=f"{selected_algorithm} - VM RAM Utilization",
+                text_auto=True
+            )
+
+            st.plotly_chart(
+                ram_fig,
+                width="stretch"
+            )
 
     # --------------------------------------------------
     # DETAILED ALLOCATION RESULTS
@@ -543,11 +703,9 @@ if "comparison_results" in st.session_state:
     st.divider()
     st.subheader("Detailed Allocation Results")
 
-    for algorithm in algorithms:
+    for algorithm, result in st.session_state.detailed_results.items():
 
         with st.expander(f"{algorithm} Allocation Details"):
-
-            result = st.session_state.detailed_results[algorithm]
 
             allocations = result.get("allocations", [])
             unallocated = result.get("unallocated", [])
@@ -558,8 +716,8 @@ if "comparison_results" in st.session_state:
 
                 st.dataframe(
                     pd.DataFrame(allocations),
-                    use_container_width=True,
-                    hide_index=True
+                    hide_index=True,
+                    width="stretch"
                 )
 
             else:
@@ -568,7 +726,7 @@ if "comparison_results" in st.session_state:
             st.write("Unallocated Workloads")
 
             if unallocated:
-                st.write(", ".join(map(str, unallocated)))
+                st.warning(", ".join(map(str, unallocated)))
             else:
                 st.success("All workloads allocated.")
 
@@ -577,6 +735,7 @@ if "comparison_results" in st.session_state:
     # --------------------------------------------------
 
     st.divider()
+    st.subheader("Download Comparison Report")
 
     csv_data = comparison_df[display_columns].to_csv(
         index=False
@@ -586,6 +745,15 @@ if "comparison_results" in st.session_state:
         "📥 Download Comparison Report",
         data=csv_data,
         file_name="algorithm_comparison_report.csv",
+        mime="text/csv"
+    )
+
+    ranking_csv = ranking_df.to_csv(index=False)
+
+    st.download_button(
+        "📥 Download Algorithm Ranking",
+        data=ranking_csv,
+        file_name="algorithm_ranking_report.csv",
         mime="text/csv"
     )
 

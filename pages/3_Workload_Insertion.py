@@ -4,17 +4,32 @@ import pandas as pd
 
 from simulation.sample_data import SAMPLE_WORKLOADS
 from utils.theme import apply_theme
+from utils.database import initialize_database, save_workloads, load_workloads
 
 apply_theme()
+initialize_database()
 
 st.title("Workload Insertion")
 st.caption("Add and manage cloud workloads and their resource requirements.")
 
-# Initialize workload data
-if "workloads" not in st.session_state:
-    st.session_state.workloads = [
-        dict(workload) for workload in SAMPLE_WORKLOADS
-    ]
+# Load workloads from SQLite
+if not st.session_state.get("workloads_db_initialized", False):
+
+    saved_workloads = load_workloads()
+
+    if saved_workloads:
+        st.session_state.workloads = saved_workloads
+
+    elif "workloads" not in st.session_state:
+        st.session_state.workloads = [
+            dict(workload) for workload in SAMPLE_WORKLOADS
+        ]
+        save_workloads(st.session_state.workloads)
+
+    else:
+        save_workloads(st.session_state.workloads)
+
+    st.session_state.workloads_db_initialized = True
 
 workloads = st.session_state.workloads
 
@@ -24,14 +39,8 @@ st.subheader("Workload Overview")
 col1, col2, col3 = st.columns(3)
 
 col1.metric("Total Workloads", len(workloads))
-col2.metric(
-    "Total CPU Required",
-    sum(w["cpu"] for w in workloads)
-)
-col3.metric(
-    "Total RAM Required",
-    f'{sum(w["ram"] for w in workloads)} GB'
-)
+col2.metric("Total CPU Required", sum(w["cpu"] for w in workloads))
+col3.metric("Total RAM Required", f'{sum(w["ram"] for w in workloads)} GB')
 
 st.divider()
 
@@ -97,6 +106,8 @@ with st.form("add_workload_form"):
                 "ram": int(ram)
             })
 
+            save_workloads(st.session_state.workloads)
+
             st.success(f"{workload_id} added successfully!")
             st.rerun()
 
@@ -142,6 +153,8 @@ if workloads:
                     workload["cpu"] = int(edit_cpu)
                     workload["ram"] = int(edit_ram)
 
+            save_workloads(st.session_state.workloads)
+
             st.success(f"{selected_id} updated successfully!")
             st.rerun()
 
@@ -164,6 +177,8 @@ if workloads:
             w for w in st.session_state.workloads
             if w["workload_id"] != delete_id
         ]
+
+        save_workloads(st.session_state.workloads)
 
         st.success(f"{delete_id} deleted successfully!")
         st.rerun()

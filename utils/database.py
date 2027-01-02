@@ -92,6 +92,62 @@ def load_workloads():
     ]
 
 
+def save_simulation(
+    algorithm,
+    allocated,
+    unallocated,
+    performance_score,
+    execution_time
+):
+    initialize_database()
+
+    with get_connection() as conn:
+        conn.execute("""
+            INSERT INTO simulation_history (
+                algorithm,
+                allocated,
+                unallocated,
+                performance_score,
+                execution_time
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            algorithm,
+            int(allocated),
+            int(unallocated),
+            float(performance_score),
+            float(execution_time)
+        ))
+
+
+def load_simulation_history():
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT
+                id,
+                algorithm,
+                allocated,
+                unallocated,
+                performance_score,
+                execution_time,
+                created_at
+            FROM simulation_history
+            ORDER BY id DESC
+        """).fetchall()
+
+    columns = [
+        "id",
+        "algorithm",
+        "allocated",
+        "unallocated",
+        "performance_score",
+        "execution_time",
+        "created_at"
+    ]
+
+    return [dict(zip(columns, row)) for row in rows]
+
+
 if __name__ == "__main__":
     initialize_database()
-    print("Database created successfully!")
+    print("Database initialized successfully!")
